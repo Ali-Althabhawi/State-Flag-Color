@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>State Flag Color Clusters</title>
+  <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+  <style>
+    body {
+      font-family: 'Segoe UI', Arial, sans-serif;
+      background: linear-gradient(135deg, #f9fafc 0%, #e3f0ff 100%);
+      margin: 0;
+      color: #222;
+    }
+    h1 {
+      text-align: center;
+      font-size: 2.5em;
+      margin-top: 32px;
+      color: #1976d2;
+      letter-spacing: 2px;
+      text-shadow: 0 2px 8px #1976d233;
+    }
+    h2 {
+      text-align: center;
+      color: #e67e22;
+      margin-top: 24px;
+      margin-bottom: 12px;
+      font-size: 1.5em;
+    }
+    #plot3d {
+      width: 100%;
+      max-width: 900px;
+      margin: 30px auto;
+      background: #fff;
+      border-radius: 16px;
+      box-shadow: 0 4px 24px #1976d211;
+      padding: 16px;
+    }
+    .clusters {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 40px;
+      margin: 40px 0;
+    }
+    .cluster {
+      background: linear-gradient(135deg, #fffbe6 0%, #e3f0ff 100%);
+      border-radius: 16px;
+      box-shadow: 0 4px 16px #e67e2211;
+      padding: 24px 20px 20px 20px;
+      min-width: 270px;
+      transition: box-shadow 0.2s;
+      border: 2px solid #e67e22;
+    }
+    .cluster:hover {
+      box-shadow: 0 8px 32px #e67e2233;
+      border-color: #1976d2;
+    }
+    .cluster-title {
+      font-weight: bold;
+      margin-bottom: 16px;
+      text-align: center;
+      font-size: 1.2em;
+      color: #1976d2;
+      letter-spacing: 1px;
+    }
+    .flag-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+    }
+    .flag-item {
+      display: flex;
+      align-items: center;
+      margin-bottom: 12px;
+      background: #f9fafc;
+      border-radius: 6px;
+      padding: 4px 8px;
+      box-shadow: 0 1px 4px #1976d211;
+      transition: background 0.2s;
+    }
+    .flag-item:hover {
+      background: #e3f0ff;
+    }
+    .flag-thumb {
+      width: 36px;
+      height: 36px;
+      border-radius: 6px;
+      margin-right: 12px;
+      border: 2px solid #1976d2;
+      box-shadow: 0 2px 8px #1976d211;
+      background: #fff;
+    }
+    .flag-name {
+      font-size: 1.05em;
+      color: #1976d2;
+      font-weight: 500;
+      letter-spacing: 0.5px;
+      cursor: pointer;
+      transition: color 0.2s;
+    }
+    .flag-name:hover {
+      color: #2ecc71;
+    }
+  </style>
+</head>
+<body>
+  <h1>State Flag Color Clusters</h1>
+  <h2>3D Plot of Average RGB Colors</h2>
+  <div id="plot3d"></div>
+  <h2>Clusters</h2>
+  <div class="clusters" id="clusters"></div>
+  <script>
+    async function loadData() {
+      const response = await fetch('flags_data.json');
+      return await response.json();
+    }
+    function rgbToHex([r, g, b]) {
+      r = Math.round(r * 255); g = Math.round(g * 255); b = Math.round(b * 255);
+      return '#' + [r, g, b].map(x => x.toString(16).padStart(2, '0')).join('');
+    }
+    let plotlyData = null;
+    let plotlyLayout = null;
+    let plotlyFlags = null;
+    function plot3D(flags, centroids) {
+      plotlyFlags = flags;
+      // Order clusters by cluster number
+      const clusters = Array.from({length: centroids.length}, (_, i) => i);
+      // Use centroid color for cluster legend
+      const clusterColors = centroids.map(c => `rgb(${Math.round(c[0]*255)},${Math.round(c[1]*255)},${Math.round(c[2]*255)})`);
+      const data = clusters.map(cluster => {
+        const clusterFlags = flags.filter(f => f.cluster === cluster);
+        return {
+          x: clusterFlags.map(f => f.avgRGB[0]),
+          y: clusterFlags.map(f => f.avgRGB[1]),
+          z: clusterFlags.map(f => f.avgRGB[2]),
+          text: clusterFlags.map(f => f.name),
+          customdata: clusterFlags.map((f, i) => flags.indexOf(f)),
+          mode: 'markers',
+          type: 'scatter3d',
+          name: `Cluster ${cluster+1}`,
+          marker: {
+            size: 11,
+            color: clusterFlags.map(f => `rgb(${Math.round(f.avgRGB[0]*255)},${Math.round(f.avgRGB[1]*255)},${Math.round(f.avgRGB[2]*255)})`),
+            line: { width: 2, color: clusterColors[cluster] }
+          },
+          legendgroup: `cluster${cluster+1}`,
+          showlegend: true,
+        };
+      });
+      // Add centroids
+      data.push({
+        x: centroids.map(c => c[0]),
+        y: centroids.map(c => c[1]),
+        z: centroids.map(c => c[2]),
+        mode: 'markers',
+        type: 'scatter3d',
+        name: 'Centroids',
+        marker: {
+          size: 22,
+          color: clusterColors,
+          symbol: 'diamond',
+          line: { width: 4, color: '#222' }
+        },
+        legendgroup: 'centroids',
+        showlegend: true,
+      });
+      // Add lines connecting each flag to its centroid
+      flags.forEach((flag, idx) => {
+        const c = centroids[flag.cluster];
+        data.push({
+          x: [flag.avgRGB[0], c[0]],
+          y: [flag.avgRGB[1], c[1]],
+          z: [flag.avgRGB[2], c[2]],
+          mode: 'lines',
+          type: 'scatter3d',
+          line: { color: clusterColors[flag.cluster], width: 2 },
+          showlegend: false,
+          hoverinfo: 'none'
+        });
+      });
+      plotlyLayout = {
+        margin: { l: 0, r: 0, b: 0, t: 0 },
+        paper_bgcolor: 'rgba(245,250,255,1)',
+        plot_bgcolor: 'rgba(245,250,255,1)',
+        scene: {
+          xaxis: {
+            title: 'Red', range: [0,1], backgroundcolor: '#e3f0ff', gridcolor: '#fff', zerolinecolor: '#1976d2', color: '#1976d2', titlefont: { color: '#e74c3c', size: 16 }, tickfont: { color: '#1976d2', size: 14 }
+          },
+          yaxis: {
+            title: 'Green', range: [0,1], backgroundcolor: '#e3f0ff', gridcolor: '#fff', zerolinecolor: '#2ecc71', color: '#2ecc71', titlefont: { color: '#2ecc71', size: 16 }, tickfont: { color: '#2ecc71', size: 14 }
+          },
+          zaxis: {
+            title: 'Blue', range: [0,1], backgroundcolor: '#e3f0ff', gridcolor: '#fff', zerolinecolor: '#3498db', color: '#3498db', titlefont: { color: '#3498db', size: 16 }, tickfont: { color: '#3498db', size: 14 }
+          },
+        },
+        legend: {
+          orientation: 'h',
+          bgcolor: '#fff',
+          bordercolor: '#1976d2',
+          borderwidth: 2,
+          font: { size: 15, color: '#222' },
+          x: 0.5,
+          y: -0.15,
+          xanchor: 'center',
+          yanchor: 'top',
+          title: { text: 'Clusters & Centroids', font: { size: 16, color: '#1976d2' } }
+        }
+      };
+      plotlyData = data;
+      Plotly.newPlot('plot3d', data, plotlyLayout);
+    }
+
+    function highlightFlag(idx) {
+      if (!plotlyData || !plotlyLayout) return;
+      // Find which cluster this flag is in
+      const flag = plotlyFlags[idx];
+      const cluster = flag.cluster;
+      const clusterTraceIdx = cluster;
+      // Find index of flag in cluster trace
+      const clusterFlags = plotlyData[clusterTraceIdx].customdata;
+      const pointIdx = clusterFlags.indexOf(idx);
+      // Show hover popup for the selected point only
+      Plotly.Fx.hover('plot3d', [{ curveNumber: clusterTraceIdx, pointNumber: pointIdx }]);
+    }
+    function renderClusters(flags, centroids) {
+      const clustersDiv = document.getElementById('clusters');
+      clustersDiv.innerHTML = '';
+      for (let i = 0; i < centroids.length; i++) {
+        const clusterFlags = flags.filter(f => f.cluster === i);
+        const clusterDiv = document.createElement('div');
+        clusterDiv.className = 'cluster';
+        const title = document.createElement('div');
+        title.className = 'cluster-title';
+        title.textContent = `Cluster ${i+1}`;
+        clusterDiv.appendChild(title);
+        const flagList = document.createElement('ul');
+        flagList.className = 'flag-list';
+        for (const flag of clusterFlags) {
+          const item = document.createElement('li');
+          item.className = 'flag-item';
+          const thumb = document.createElement('img');
+          thumb.className = 'flag-thumb';
+          thumb.src = flag.thumbnail;
+          thumb.alt = flag.name;
+          thumb.style.cursor = 'pointer';
+          const name = document.createElement('span');
+          name.className = 'flag-name';
+          name.textContent = flag.name;
+          // Add click event to highlight in 3D plot
+          const idx = flags.indexOf(flag);
+          thumb.onclick = () => highlightFlag(idx);
+          name.onclick = () => highlightFlag(idx);
+          item.appendChild(thumb);
+          item.appendChild(name);
+          flagList.appendChild(item);
+        }
+        clusterDiv.appendChild(flagList);
+        clustersDiv.appendChild(clusterDiv);
+      }
+    }
+    loadData().then(data => {
+      plot3D(data.flags, data.centroids);
+      renderClusters(data.flags, data.centroids);
+    });
+  </script>
+</body>
+</html>
